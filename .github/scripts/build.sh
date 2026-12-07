@@ -21,6 +21,7 @@ fi
 
 echo "::group::qucsator"
 cd "$qucsator_src"
+perl -pi -e 's/\bnew open \(\)/new class open ()/' src/spsolver.cpp
 ./bootstrap
 ./configure --prefix="$prefix" --disable-doc ${QUCSATOR_CONFIGURE_ARGS:-}
 make -j"$jobs" || make
@@ -28,10 +29,14 @@ make install DESTDIR="$destdir"
 echo "::endgroup::"
 
 echo "::group::qucs"
+extra=()
+while IFS= read -r arg; do
+  if [ -n "$arg" ]; then extra+=("$arg"); fi
+done <<< "${QUCS_CMAKE_ARGS:-}"
 cmake -S "$qucs_src" -B "$work/qucs-build" -G Ninja \
   -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_INSTALL_PREFIX="$cmake_prefix" \
-  ${QUCS_CMAKE_ARGS:-}
+  ${extra[@]+"${extra[@]}"}
 cmake --build "$work/qucs-build" --parallel "$jobs"
 DESTDIR="$destdir" cmake --install "$work/qucs-build"
 echo "::endgroup::"

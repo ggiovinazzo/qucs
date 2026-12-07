@@ -246,6 +246,10 @@ jobs:
       QT_QPA_PLATFORM: windows
       LABEL: ${{ needs.meta.outputs.label }}
     steps:
+      - name: Keep LF line endings
+        shell: pwsh
+        run: git config --global core.autocrlf false
+
       - uses: actions/checkout@v4
         with:
           path: ci

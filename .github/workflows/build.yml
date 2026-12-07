@@ -43,7 +43,7 @@ jobs:
       pkgver: ${{ steps.meta.outputs.pkgver }}
       qucsator_ref: ${{ steps.meta.outputs.qucsator_ref }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref }}
           path: src
@@ -84,14 +84,14 @@ jobs:
       LABEL: ${{ needs.meta.outputs.label }}
       PKGVER: ${{ needs.meta.outputs.pkgver }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           path: ci
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.meta.outputs.sha }}
           path: src/qucs
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: ${{ env.QUCSATOR_REPO }}
           ref: ${{ needs.meta.outputs.qucsator_ref }}
@@ -174,7 +174,7 @@ jobs:
           for f in ../dist/*.AppImage; do "$f" --appimage-extract >/dev/null; done
           ../ci/.github/scripts/sim-test.sh squashfs-root/usr/bin/qucs squashfs-root/usr/bin/qucsator ../src/qucs
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: qucs-linux
           path: dist/*
@@ -195,14 +195,14 @@ jobs:
             git curl tar gzip file findutils rpm-build perl perl-XML-LibXML \
             qt5-qtbase-devel qt5-qtsvg-devel qt5-qtscript-devel qt5-qttools-devel
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           path: ci
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.meta.outputs.sha }}
           path: src/qucs
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: ${{ env.QUCSATOR_REPO }}
           ref: ${{ needs.meta.outputs.qucsator_ref }}
@@ -230,7 +230,7 @@ jobs:
           dnf install -y ./dist/*.rpm
           ci/.github/scripts/sim-test.sh /usr/bin/qucs /usr/bin/qucsator src/qucs
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: qucs-rpm
           path: dist/*
@@ -250,14 +250,14 @@ jobs:
         shell: pwsh
         run: git config --global core.autocrlf false
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           path: ci
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.meta.outputs.sha }}
           path: src/qucs
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: ${{ env.QUCSATOR_REPO }}
           ref: ${{ needs.meta.outputs.qucsator_ref }}
@@ -299,7 +299,7 @@ jobs:
           unzip -q dist/*.zip -d zip-test
           PATH="/usr/bin:/bin" ci/.github/scripts/sim-test.sh zip-test/qucs/bin/qucs.exe zip-test/qucs/bin/qucsator.exe src/qucs
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: qucs-windows
           path: dist/*
@@ -311,14 +311,14 @@ jobs:
     env:
       LABEL: ${{ needs.meta.outputs.label }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           path: ci
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.meta.outputs.sha }}
           path: src/qucs
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: ${{ env.QUCSATOR_REPO }}
           ref: ${{ needs.meta.outputs.qucsator_ref }}
@@ -371,7 +371,7 @@ jobs:
           ci/.github/scripts/sim-test.sh "$mnt/bin/qucs.app/Contents/MacOS/qucs" "$mnt/bin/qucsator" src/qucs
           hdiutil detach "$mnt"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: qucs-macos
           path: dist/*
@@ -382,7 +382,7 @@ jobs:
     needs: [meta, linux, rpm, windows, macos]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true

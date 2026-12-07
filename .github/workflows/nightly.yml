@@ -57,7 +57,8 @@ jobs:
       prerelease: true
 
   prune:
-    needs: build
+    needs: [check, build]
+    if: ${{ !cancelled() && needs.check.outputs.build == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - name: Keep the latest nightly releases

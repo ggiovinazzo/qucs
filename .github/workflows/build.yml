@@ -378,7 +378,10 @@ jobs:
           if-no-files-found: error
 
   publish:
-    if: inputs.release_tag != ''
+    if: >-
+      !cancelled() && inputs.release_tag != '' &&
+      needs.linux.result == 'success' && needs.rpm.result == 'success' &&
+      needs.windows.result == 'success'
     needs: [meta, linux, rpm, windows, macos]
     runs-on: ubuntu-latest
     steps:

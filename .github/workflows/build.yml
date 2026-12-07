@@ -1,0 +1,404 @@
+name: Build
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: Git ref to build
+        type: string
+        required: true
+      release_tag:
+        description: Release to publish (empty to only keep workflow artifacts)
+        type: string
+        default: ""
+      prerelease:
+        type: boolean
+        default: false
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Git ref to build
+        type: string
+        default: develop
+      release_tag:
+        description: Release to publish (empty to only keep workflow artifacts)
+        type: string
+        default: ""
+      prerelease:
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+env:
+  QUCSATOR_REPO: Qucs/qucsator
+
+jobs:
+  meta:
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.meta.outputs.sha }}
+      label: ${{ steps.meta.outputs.label }}
+      pkgver: ${{ steps.meta.outputs.pkgver }}
+      qucsator_ref: ${{ steps.meta.outputs.qucsator_ref }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          path: src
+      - id: meta
+        working-directory: src
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          sha=$(git rev-parse HEAD)
+          short=${sha:0:8}
+          label=${RELEASE_TAG:-$short}
+          if [ -n "$RELEASE_TAG" ] && [[ ! "$RELEASE_TAG" =~ ^nightly- ]]; then
+            pkgver=${RELEASE_TAG#qucs-}
+            pkgver=${pkgver//-/\~}
+          else
+            pkgver="$(head -n1 VERSION | tr - '~')+git$(git show -s --format=%cd --date=format:%Y%m%d HEAD).$short"
+          fi
+          remote="https://github.com/$QUCSATOR_REPO.git"
+          if [ -n "$RELEASE_TAG" ] && git ls-remote --exit-code --tags "$remote" "refs/tags/$RELEASE_TAG" >/dev/null; then
+            qsha="refs/tags/$RELEASE_TAG"
+          else
+            qsha=$(git ls-remote "$remote" refs/heads/develop | cut -f1)
+          fi
+          {
+            echo "sha=$sha"
+            echo "label=$label"
+            echo "pkgver=$pkgver"
+            echo "qucsator_ref=$qsha"
+          } >> "$GITHUB_OUTPUT"
+          echo "qucs $sha, qucsator $qsha, package version $pkgver"
+
+  linux:
+    needs: meta
+    runs-on: ubuntu-22.04
+    env:
+      QT_QPA_PLATFORM: offscreen
+      LABEL: ${{ needs.meta.outputs.label }}
+      PKGVER: ${{ needs.meta.outputs.pkgver }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: ci
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.meta.outputs.sha }}
+          path: src/qucs
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ env.QUCSATOR_REPO }}
+          ref: ${{ needs.meta.outputs.qucsator_ref }}
+          path: src/qucsator
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake ninja-build autoconf automake libtool flex bison gperf \
+            file dpkg-dev libfuse2 libxml-libxml-perl \
+            qtbase5-dev qttools5-dev qttools5-dev-tools libqt5svg5-dev qtscript5-dev
+
+      - name: Build
+        run: ci/.github/scripts/build.sh src/qucs src/qucsator /usr "$PWD/stage"
+
+      - name: Test simulation (build tree)
+        run: LD_LIBRARY_PATH="$PWD/stage/usr/lib" ci/.github/scripts/sim-test.sh stage/usr/bin/qucs stage/usr/bin/qucsator src/qucs
+
+      - name: Package deb
+        run: |
+          set -euo pipefail
+          root=pkg-deb
+          cp -a stage "$root"
+          mkdir -p "$root/DEBIAN" debian
+          touch debian/control
+          mapfile -t elfs < <(find "$root/usr" -type f -exec sh -c 'file -b "$1" | grep -q ELF' _ {} \; -print)
+          deps=$(dpkg-shlibdeps -O --ignore-missing-info -l"$root/usr/lib" "${elfs[@]}" 2>/dev/null | sed -n 's/^shlibs:Depends=//p')
+          cat > "$root/DEBIAN/control" <<EOF
+          Package: qucs
+          Version: $PKGVER
+          Architecture: $(dpkg --print-architecture)
+          Maintainer: ${GITHUB_REPOSITORY_OWNER} <${GITHUB_REPOSITORY_OWNER}@users.noreply.github.com>
+          Installed-Size: $(du -sk "$root/usr" | cut -f1)
+          Depends: $deps
+          Section: electronics
+          Priority: optional
+          Homepage: https://github.com/Qucs/qucs
+          Description: Quite Universal Circuit Simulator
+           Qucs is an integrated circuit simulator with a graphical schematic editor.
+           This package includes the qucsator simulation engine.
+          EOF
+          cat "$root/DEBIAN/control"
+          mkdir -p dist
+          dpkg-deb --root-owner-group --build "$root" "dist/qucs_${PKGVER}_$(dpkg --print-architecture).deb"
+
+      - name: Test simulation (deb)
+        run: |
+          sudo apt-get install -y ./dist/*.deb
+          ci/.github/scripts/sim-test.sh /usr/bin/qucs /usr/bin/qucsator src/qucs
+          sudo apt-get remove -y qucs
+
+      - name: Package AppImage
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: 1
+          QMAKE: /usr/lib/qt5/bin/qmake
+          EXTRA_PLATFORM_PLUGINS: libqoffscreen.so
+        run: |
+          set -euo pipefail
+          base=https://github.com/linuxdeploy
+          curl -fsSLo linuxdeploy "$base/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage"
+          curl -fsSLo linuxdeploy-plugin-qt "$base/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage"
+          chmod +x linuxdeploy linuxdeploy-plugin-qt
+          cp -a stage AppDir
+          args=()
+          for f in AppDir/usr/bin/*; do
+            if file -b "$f" | grep -q ELF; then args+=(--executable "$f"); fi
+          done
+          export OUTPUT="qucs-$LABEL-linux-x86_64.AppImage"
+          export LD_LIBRARY_PATH="$PWD/AppDir/usr/lib"
+          ./linuxdeploy --appdir AppDir "${args[@]}" \
+            --desktop-file AppDir/usr/share/applications/qucs.desktop \
+            --icon-file AppDir/usr/share/icons/hicolor/256x256/apps/qucs.png \
+            --plugin qt --output appimage
+          mv "$OUTPUT" dist/
+
+      - name: Test simulation (AppImage)
+        run: |
+          mkdir appimage-test && cd appimage-test
+          for f in ../dist/*.AppImage; do "$f" --appimage-extract >/dev/null; done
+          ../ci/.github/scripts/sim-test.sh squashfs-root/usr/bin/qucs squashfs-root/usr/bin/qucsator ../src/qucs
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qucs-linux
+          path: dist/*
+          if-no-files-found: error
+
+  rpm:
+    needs: meta
+    runs-on: ubuntu-latest
+    container: fedora:latest
+    env:
+      QT_QPA_PLATFORM: offscreen
+      PKGVER: ${{ needs.meta.outputs.pkgver }}
+    steps:
+      - name: Install dependencies
+        run: |
+          dnf install -y --setopt=install_weak_deps=False \
+            gcc-c++ make cmake ninja-build autoconf automake libtool flex bison gperf \
+            git curl tar gzip file findutils rpm-build perl perl-XML-LibXML \
+            qt5-qtbase-devel qt5-qtsvg-devel qt5-qtscript-devel qt5-qttools-devel
+
+      - uses: actions/checkout@v4
+        with:
+          path: ci
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.meta.outputs.sha }}
+          path: src/qucs
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ env.QUCSATOR_REPO }}
+          ref: ${{ needs.meta.outputs.qucsator_ref }}
+          path: src/qucsator
+
+      - name: Build
+        run: ci/.github/scripts/build.sh src/qucs src/qucsator /usr "$PWD/stage"
+
+      - name: Package rpm
+        run: |
+          set -euo pipefail
+          find stage -name '*.la' -delete
+          (cd stage && find . -type f -o -type l) | sed -e 's|^\.||' -e '/\/man\//s/$/*/' | sort > files.list
+          rpmbuild -bb ci/.github/packaging/qucs.spec \
+            --define "_topdir $PWD/rpmbuild" \
+            --define "pkgver $PKGVER" \
+            --define "stage $PWD/stage" \
+            --define "filelist $PWD/files.list"
+          mkdir -p dist
+          find rpmbuild/RPMS -name '*.rpm' -exec mv {} dist/ \;
+          ls -l dist
+
+      - name: Test simulation (rpm)
+        run: |
+          dnf install -y ./dist/*.rpm
+          ci/.github/scripts/sim-test.sh /usr/bin/qucs /usr/bin/qucsator src/qucs
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qucs-rpm
+          path: dist/*
+          if-no-files-found: error
+
+  windows:
+    needs: meta
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    env:
+      QT_QPA_PLATFORM: windows
+      LABEL: ${{ needs.meta.outputs.label }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: ci
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.meta.outputs.sha }}
+          path: src/qucs
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ env.QUCSATOR_REPO }}
+          ref: ${{ needs.meta.outputs.qucsator_ref }}
+          path: src/qucsator
+
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: autotools flex bison gperf make zip unzip perl perl-xml-libxml
+          pacboy: >-
+            toolchain:p cmake:p ninja:p
+            qt5-base:p qt5-svg:p qt5-script:p qt5-tools:p qt5-translations:p
+
+      - name: Build
+        run: ci/.github/scripts/build.sh src/qucs src/qucsator "$PWD/stage/qucs"
+
+      - name: Bundle runtime
+        run: |
+          bin=stage/qucs/bin
+          for exe in "$bin"/*.exe; do
+            windeployqt --release --no-translations --compiler-runtime --dir "$bin" "$exe"
+          done
+          for pass in 1 2 3; do
+            find stage/qucs -iname '*.exe' -o -iname '*.dll' \
+              | xargs ldd 2>/dev/null \
+              | awk -v p="$MSYSTEM_PREFIX/bin/" 'index($3, p) == 1 { print $3 }' \
+              | sort -u | xargs -r cp -n -t "$bin"
+          done
+
+      - name: Package
+        run: |
+          mkdir dist
+          (cd stage && zip -qr9 "../dist/qucs-$LABEL-windows-x86_64.zip" qucs)
+
+      - name: Test simulation (zip)
+        run: |
+          mkdir zip-test
+          unzip -q dist/*.zip -d zip-test
+          PATH="/usr/bin:/bin" ci/.github/scripts/sim-test.sh zip-test/qucs/bin/qucs.exe zip-test/qucs/bin/qucsator.exe src/qucs
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qucs-windows
+          path: dist/*
+          if-no-files-found: error
+
+  macos:
+    needs: meta
+    runs-on: macos-15
+    env:
+      LABEL: ${{ needs.meta.outputs.label }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: ci
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.meta.outputs.sha }}
+          path: src/qucs
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ env.QUCSATOR_REPO }}
+          ref: ${{ needs.meta.outputs.qucsator_ref }}
+          path: src/qucsator
+
+      - name: Install dependencies
+        run: |
+          brew install qt@5 ninja autoconf automake libtool bison flex gperf dylibbundler
+          qt=$(brew --prefix qt@5)
+          {
+            echo "QT_PREFIX=$qt"
+            echo "QUCS_CMAKE_ARGS=-DCMAKE_PREFIX_PATH=$qt -DQT_PLUGINS_DIR=$qt/plugins"
+          } >> "$GITHUB_ENV"
+          echo "$(brew --prefix bison)/bin" >> "$GITHUB_PATH"
+          echo "$(brew --prefix flex)/bin" >> "$GITHUB_PATH"
+
+      - name: Build
+        run: ci/.github/scripts/build.sh src/qucs src/qucsator "$PWD/stage/Qucs"
+
+      - name: Bundle runtime
+        run: |
+          set -euo pipefail
+          root=stage/Qucs
+          for app in "$root"/bin/*.app; do
+            "$QT_PREFIX/bin/macdeployqt" "$app" -always-overwrite -libpath="$PWD/$root/lib"
+            codesign --force --deep --sign - "$app"
+          done
+          tools=()
+          for f in "$root"/bin/*; do
+            if [ -f "$f" ] && file -b "$f" | grep -q Mach-O; then tools+=(-x "$f"); fi
+          done
+          dylibbundler -of -cd -b "${tools[@]}" -d "$root/lib/bundled" \
+            -p @executable_path/../lib/bundled/ -s "$PWD/$root/lib"
+          for f in "$root"/bin/* "$root"/lib/bundled/*; do
+            if [ -f "$f" ] && file -b "$f" | grep -q Mach-O; then codesign --force --sign - "$f"; fi
+          done
+
+      - name: Package
+        run: |
+          mkdir dist
+          hdiutil create -volname "Qucs $LABEL" -srcfolder stage/Qucs -fs HFS+ -format UDZO \
+            "dist/qucs-$LABEL-macos-arm64.dmg"
+
+      - name: Test simulation (dmg)
+        run: |
+          set -euo pipefail
+          mv stage stage.moved
+          mnt=$(mktemp -d)
+          hdiutil attach dist/*.dmg -nobrowse -readonly -mountpoint "$mnt"
+          ci/.github/scripts/sim-test.sh "$mnt/bin/qucs.app/Contents/MacOS/qucs" "$mnt/bin/qucsator" src/qucs
+          hdiutil detach "$mnt"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qucs-macos
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    if: inputs.release_tag != ''
+    needs: [meta, linux, rpm, windows, macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.release_tag }}
+          SHA: ${{ needs.meta.outputs.sha }}
+          QUCSATOR_REF: ${{ needs.meta.outputs.qucsator_ref }}
+          PRERELEASE: ${{ inputs.prerelease }}
+        run: |
+          set -euo pipefail
+          notes=$(printf 'Qucs: Qucs/qucs@%s\nQucsator: %s@%s\n' "$SHA" "$QUCSATOR_REPO" "$QUCSATOR_REF")
+          flags=()
+          if [ "$PRERELEASE" = "true" ]; then flags+=(--prerelease --latest=false); fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+          else
+            gh release create "$TAG" dist/* --target "$SHA" --title "$TAG" \
+              --notes "$notes" "${flags[@]}"
+          fi

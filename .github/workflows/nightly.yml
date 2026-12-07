@@ -1,0 +1,75 @@
+name: Nightly
+
+on:
+  schedule:
+    - cron: "40 2 * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Build even if the branch has not changed
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+env:
+  BRANCH: develop
+  KEEP: 15
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.check.outputs.build }}
+      sha: ${{ steps.check.outputs.sha }}
+      tag: ${{ steps.check.outputs.tag }}
+    steps:
+      - id: check
+        env:
+          FORCE: ${{ inputs.force || false }}
+        run: |
+          set -euo pipefail
+          remote="https://github.com/${GITHUB_REPOSITORY}.git"
+          sha=$(git ls-remote "$remote" "refs/heads/$BRANCH" | cut -f1)
+          [ -n "$sha" ] || { echo "Branch $BRANCH not found"; exit 1; }
+          tag="nightly-$(date -u +%Y%m%d)-${sha:0:8}"
+          build=true
+          if [ "$FORCE" != "true" ] && git ls-remote --tags --refs "$remote" 'nightly-*' | cut -f1 | grep -qx "$sha"; then
+            build=false
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+          echo "Commit $sha, tag $tag, build $build"
+
+  build:
+    needs: check
+    if: needs.check.outputs.build == 'true'
+    uses: ./.github/workflows/build.yml
+    with:
+      ref: ${{ needs.check.outputs.sha }}
+      release_tag: ${{ needs.check.outputs.tag }}
+      prerelease: true
+
+  prune:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Keep the latest nightly releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh release list --limit 1000 --json tagName,createdAt \
+            --jq '[.[] | select(.tagName | startswith("nightly-"))] | sort_by(.createdAt) | reverse | .[].tagName' \
+            | tail -n +$((KEEP + 1)) \
+            | while read -r tag; do
+                echo "Deleting $tag"
+                gh release delete "$tag" --yes --cleanup-tag
+              done

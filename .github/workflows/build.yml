@@ -282,7 +282,9 @@ jobs:
         run: |
           bin=stage/qucs/bin
           for exe in "$bin"/*.exe; do
-            windeployqt-qt5 --release --no-translations --compiler-runtime --dir "$bin" "$exe"
+            if objdump -p "$exe" | grep -qi 'DLL Name: Qt5'; then
+              windeployqt-qt5 --release --no-translations --no-angle --compiler-runtime --dir "$bin" "$exe"
+            fi
           done
           for pass in 1 2 3; do
             find stage/qucs -iname '*.exe' -o -iname '*.dll' \

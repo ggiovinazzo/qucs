@@ -37,6 +37,7 @@ cmake -S "$qucs_src" -B "$work/qucs-build" -G Ninja \
   -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_INSTALL_PREFIX="$cmake_prefix" \
   ${extra[@]+"${extra[@]}"}
+if [ -f "$qucs_src/VERSION" ]; then mv "$qucs_src/VERSION" "$qucs_src/VERSION.txt"; fi
 cmake --build "$work/qucs-build" --parallel "$jobs"
 DESTDIR="$destdir" cmake --install "$work/qucs-build"
 echo "::endgroup::"

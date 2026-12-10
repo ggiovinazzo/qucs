@@ -270,7 +270,7 @@ jobs:
         with:
           msystem: UCRT64
           update: true
-          install: autotools flex bison gperf make zip unzip perl perl-xml-libxml
+          install: autotools flex bison gperf make zip unzip perl perl-xml-libxml dos2unix
           pacboy: >-
             toolchain:p cmake:p ninja:p
             qt5-base:p qt5-svg:p qt5-script:p qt5-tools:p qt5-translations:p
@@ -282,7 +282,7 @@ jobs:
         run: |
           bin=stage/qucs/bin
           for exe in "$bin"/*.exe; do
-            windeployqt --release --no-translations --compiler-runtime --dir "$bin" "$exe"
+            windeployqt-qt5 --release --no-translations --compiler-runtime --dir "$bin" "$exe"
           done
           for pass in 1 2 3; do
             find stage/qucs -iname '*.exe' -o -iname '*.dll' \

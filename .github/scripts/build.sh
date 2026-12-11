@@ -1,6 +1,25 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# On GitHub, repeat the errors of a failed build as an annotation, which can be
+# read without signing in.
+if [ -n "${GITHUB_ACTIONS:-}" ] && [ -z "${BUILD_LOGGED:-}" ]; then
+  log=$(mktemp)
+  set +e
+  BUILD_LOGGED=1 "$0" "$@" 2>&1 | tee "$log"
+  rc=${PIPESTATUS[0]}
+  set -e
+  if [ "$rc" -ne 0 ]; then
+    summary=$({
+      grep -E -A2 'error:|Error:|\*\*\*|^FAILED|Undefined symbols|^ld: ' "$log" | head -n 60
+      echo '--- last lines ---'
+      tail -n 25 "$log"
+    } | cut -c1-300 | sed -e 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
+    echo "::error title=Build log::$summary"
+  fi
+  exit "$rc"
+fi
+
 qucs_src=$(cd "$1" && pwd)
 qucsator_src=$(cd "$2" && pwd)
 prefix=$3

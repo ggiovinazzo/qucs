@@ -1,0 +1,44 @@
+name: macOS retry
+
+# macOS runners are often unavailable, so keep trying until the newest release
+# has its disk image.
+on:
+  schedule:
+    - cron: "23 */4 * * *"
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: macos-retry
+  cancel-in-progress: false
+
+jobs:
+  find:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.find.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag=$(.github/scripts/macos-pending.sh)
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+  macos:
+    # The tag in the name lets later runs recognise this attempt.
+    name: macOS ${{ needs.find.outputs.tag }}
+    needs: find
+    if: needs.find.outputs.tag != ''
+    uses: ./.github/workflows/build.yml
+    with:
+      ref: ${{ needs.find.outputs.tag }}
+      release_tag: ${{ needs.find.outputs.tag }}
+      prerelease: ${{ startsWith(needs.find.outputs.tag, 'nightly-') }}
+      only: macos
+      optional: true

@@ -17,6 +17,10 @@ on:
       only:
         type: string
         default: all
+      optional:
+        description: Do not fail the run if macOS fails
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs:
       ref:
@@ -325,7 +329,7 @@ jobs:
     needs: meta
     if: inputs.only == 'all' || inputs.only == 'macos'
     # macOS runners are often unavailable: only a macOS-only run may fail on it.
-    continue-on-error: ${{ inputs.only != 'macos' }}
+    continue-on-error: ${{ inputs.only != 'macos' || inputs.optional == true }}
     runs-on: macos-15
     env:
       LABEL: ${{ needs.meta.outputs.label }}
@@ -437,7 +441,7 @@ jobs:
   publish-macos:
     if: >-
       !cancelled() && inputs.release_tag != '' &&
-      needs.publish.result == 'success'
+      (needs.publish.result == 'success' || inputs.only == 'macos')
     needs: [meta, macos, publish]
     runs-on: ubuntu-latest
     continue-on-error: true

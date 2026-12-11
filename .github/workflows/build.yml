@@ -331,7 +331,13 @@ jobs:
 
       - name: Install dependencies
         run: |
-          brew install qt@5 ninja autoconf automake libtool bison flex gperf dylibbundler
+          brew install qt@5 ninja autoconf automake libtool bison flex gperf dylibbundler cpanminus libxml2
+          # ADMS needs XML::LibXML for the perl found on PATH.
+          PKG_CONFIG_PATH="$(brew --prefix libxml2)/lib/pkgconfig" \
+            cpanm --notest --local-lib="$HOME/perl5" XML::LibXML
+          export PERL5LIB="$HOME/perl5/lib/perl5"
+          perl -MXML::LibXML -e 'print "XML::LibXML $XML::LibXML::VERSION\n"'
+          echo "PERL5LIB=$PERL5LIB" >> "$GITHUB_ENV"
           qt=$(brew --prefix qt@5)
           {
             echo "QT_PREFIX=$qt"

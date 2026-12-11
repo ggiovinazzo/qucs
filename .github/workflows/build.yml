@@ -356,6 +356,8 @@ jobs:
             echo "QUCS_CMAKE_ARGS<<EOF"
             echo "-DCMAKE_PREFIX_PATH=$qt"
             echo "-DQT_PLUGINS_DIR=$qt/plugins"
+            # Upstream does not link Qt into the qucsschematic shared library.
+            echo "-DCMAKE_SHARED_LINKER_FLAGS=-F$qt/lib -framework QtCore -framework QtGui -framework QtWidgets -framework QtPrintSupport -framework QtSvg -framework QtScript -framework QtXml"
             echo "EOF"
           } >> "$GITHUB_ENV"
           echo "$(brew --prefix bison)/bin" >> "$GITHUB_PATH"

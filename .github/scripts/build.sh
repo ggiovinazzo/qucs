@@ -24,6 +24,8 @@ cd "$qucsator_src"
 perl -pi -e 's/\bnew open \(\)/new class open ()/' src/spsolver.cpp
 ./bootstrap
 ./configure --prefix="$prefix" --disable-doc ${QUCSATOR_CONFIGURE_ARGS:-}
+# On case-insensitive filesystems VERSION shadows the C++ <version> header.
+if [ -f VERSION ]; then mv VERSION VERSION.txt; fi
 make -j"$jobs" || make
 make install DESTDIR="$destdir"
 echo "::endgroup::"

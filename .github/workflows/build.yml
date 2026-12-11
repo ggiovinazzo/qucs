@@ -14,6 +14,9 @@ on:
       prerelease:
         type: boolean
         default: false
+      only:
+        type: string
+        default: all
   workflow_dispatch:
     inputs:
       ref:
@@ -27,6 +30,11 @@ on:
       prerelease:
         type: boolean
         default: false
+      only:
+        description: Platform to build
+        type: choice
+        options: [all, linux, rpm, windows, macos]
+        default: all
 
 permissions:
   contents: write
@@ -78,6 +86,7 @@ jobs:
 
   linux:
     needs: meta
+    if: inputs.only == 'all' || inputs.only == 'linux'
     runs-on: ubuntu-22.04
     env:
       QT_QPA_PLATFORM: offscreen
@@ -182,6 +191,7 @@ jobs:
 
   rpm:
     needs: meta
+    if: inputs.only == 'all' || inputs.only == 'rpm'
     runs-on: ubuntu-latest
     container: fedora:latest
     env:
@@ -238,6 +248,7 @@ jobs:
 
   windows:
     needs: meta
+    if: inputs.only == 'all' || inputs.only == 'windows'
     runs-on: windows-latest
     defaults:
       run:
@@ -312,6 +323,7 @@ jobs:
 
   macos:
     needs: meta
+    if: inputs.only == 'all' || inputs.only == 'macos'
     runs-on: macos-15
     env:
       LABEL: ${{ needs.meta.outputs.label }}

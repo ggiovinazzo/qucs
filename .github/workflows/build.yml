@@ -411,6 +411,9 @@ jobs:
     needs: [meta, linux, rpm, windows, macos]
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v7
+        with:
+          path: ci
       - uses: actions/download-artifact@v8
         with:
           path: dist
@@ -424,14 +427,4 @@ jobs:
           SHA: ${{ needs.meta.outputs.sha }}
           QUCSATOR_REF: ${{ needs.meta.outputs.qucsator_ref }}
           PRERELEASE: ${{ inputs.prerelease }}
-        run: |
-          set -euo pipefail
-          notes=$(printf 'Qucs: Qucs/qucs@%s\nQucsator: %s@%s\n' "$SHA" "$QUCSATOR_REPO" "$QUCSATOR_REF")
-          flags=()
-          if [ "$PRERELEASE" = "true" ]; then flags+=(--prerelease --latest=false); fi
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/* --clobber
-          else
-            gh release create "$TAG" dist/* --target "$SHA" --title "$TAG" \
-              --notes "$notes" "${flags[@]}"
-          fi
+        run: ci/.github/scripts/release.sh dist
